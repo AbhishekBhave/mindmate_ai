@@ -9,6 +9,7 @@ export interface DashboardData {
     created_at: string
     word_count?: number
     reading_time?: number
+    tags?: string[]
     sentiment?: {
       id: string
       entry_id: string

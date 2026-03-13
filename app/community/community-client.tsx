@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from 'sonner'
 import type { Category, Post, Reply, CommunityState } from '@/types'
 import {
@@ -57,6 +58,7 @@ export default function CommunityClient({ user }: CommunityClientProps) {
   const [posts, setPosts] = useState<Post[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [showCreatePost, setShowCreatePost] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
   const [showSaved, setShowSaved] = useState(false)
@@ -101,6 +103,11 @@ export default function CommunityClient({ user }: CommunityClientProps) {
     loadPosts()
   }, [selectedCategory, sortBy])
 
+  useEffect(() => {
+    const timeout = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 180)
+    return () => clearTimeout(timeout)
+  }, [searchQuery])
+
   const generatePseudonym = (categoryId?: string) => {
     const adj = adjectives[Math.floor(Math.random() * adjectives.length)]
     const noun = nouns[Math.floor(Math.random() * nouns.length)]
@@ -134,6 +141,16 @@ export default function CommunityClient({ user }: CommunityClientProps) {
       setIsLoading(false)
     }
   }
+
+  const filteredPosts = useMemo(() => {
+    if (!debouncedSearch) return posts
+    const query = debouncedSearch.toLowerCase()
+    return posts.filter(post =>
+      post.title.toLowerCase().includes(query) ||
+      post.content.toLowerCase().includes(query) ||
+      post.category?.name.toLowerCase().includes(query)
+    )
+  }, [posts, debouncedSearch])
 
   const getTimeAgo = (dateString: string) => {
     const date = new Date(dateString)
@@ -427,16 +444,16 @@ export default function CommunityClient({ user }: CommunityClientProps) {
 
         {/* Posts Feed */}
         {isLoading ? (
-          <div className="space-y-4">
-            {[...Array(5)].map((_, i) => (
-              <Card key={i} className="backdrop-blur-xl bg-white/80 border-white/20 shadow-xl animate-pulse">
-                <CardHeader>
-                  <div className="h-6 bg-gray-200 rounded w-3/4" />
-                  <div className="h-4 bg-gray-200 rounded w-1/2 mt-2" />
+          <div className="space-y-4" aria-live="polite">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Card key={i} className="backdrop-blur-xl bg-white/80 border-white/20 shadow-xl">
+                <CardHeader className="space-y-2">
+                  <Skeleton className="h-5 w-24" />
+                  <Skeleton className="h-6 w-3/4" />
                 </CardHeader>
-                <CardContent>
-                  <div className="h-4 bg-gray-200 rounded w-full mt-2" />
-                  <div className="h-4 bg-gray-200 rounded w-2/3 mt-2" />
+                <CardContent className="space-y-2">
+                  <Skeleton lines={3} />
+                  <Skeleton className="h-8 w-40" />
                 </CardContent>
               </Card>
             ))}
@@ -444,7 +461,7 @@ export default function CommunityClient({ user }: CommunityClientProps) {
         ) : (
           <div className="space-y-4">
             <AnimatePresence>
-              {posts.map((post) => (
+              {filteredPosts.map((post) => (
                 <motion.div
                   key={post.id}
                   initial={{ opacity: 0, y: 20 }}
@@ -456,9 +473,9 @@ export default function CommunityClient({ user }: CommunityClientProps) {
                     onClick={() => router.push(`/community/post/${post.id}`)}
                   >
                     <CardHeader>
-                      <div className="flex items-start justify-between">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-2">
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="flex-1 space-y-2">
+                          <div className="flex items-center flex-wrap gap-2">
                             <Badge variant="secondary" style={{ backgroundColor: '#FFF5E6', color: '#805AD5' }}>
                               <Shield className="h-3 w-3 mr-1" />
                               Anonymous
@@ -468,10 +485,11 @@ export default function CommunityClient({ user }: CommunityClientProps) {
                                 {post.category.name}
                               </Badge>
                             )}
+                            <span className="text-xs text-slate-500">{getTimeAgo(post.created_at)}</span>
                           </div>
                           <CardTitle className="text-xl">{post.title}</CardTitle>
                         </div>
-                        <Button variant="ghost" size="sm">
+                        <Button variant="ghost" size="sm" aria-label="More actions">
                           <MoreHorizontal className="h-5 w-5" />
                         </Button>
                       </div>
@@ -483,45 +501,50 @@ export default function CommunityClient({ user }: CommunityClientProps) {
                       
                       {/* Interaction buttons */}
                       <div className="flex items-center justify-between mt-4 pt-4 border-t border-slate-200">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <button
                             onClick={(e) => {
                               e.stopPropagation()
                               handleReaction(post.id, '❤️')
                             }}
+                            aria-label="Send support"
                             className={`flex items-center gap-1 px-2 py-1 rounded-md transition-colors ${
                               reactions[post.id] === '❤️' ? 'bg-pink-100 text-pink-600' : 'text-slate-600 hover:bg-slate-100'
                             }`}
                           >
-                            ❤️ {post.reaction_count + (reactions[post.id] ? 1 : 0)}
+                            ❤️ {post.reaction_count + (reactions[post.id] === '❤️' ? 1 : 0)}
                           </button>
                           <button
                             onClick={(e) => {
                               e.stopPropagation()
                               handleReaction(post.id, '👍')
                             }}
+                            aria-label="Send encouragement"
                             className={`flex items-center gap-1 px-2 py-1 rounded-md transition-colors ${
                               reactions[post.id] === '👍' ? 'bg-blue-100 text-blue-600' : 'text-slate-600 hover:bg-slate-100'
                             }`}
                           >
-                            👍 {post.reaction_count}
+                            👍 {post.reaction_count + (reactions[post.id] === '👍' ? 1 : 0)}
                           </button>
                           <button
                             onClick={(e) => {
                               e.stopPropagation()
                               handleReaction(post.id, '🎉')
                             }}
+                            aria-label="Celebrate post"
                             className={`flex items-center gap-1 px-2 py-1 rounded-md transition-colors ${
                               reactions[post.id] === '🎉' ? 'bg-yellow-100 text-yellow-600' : 'text-slate-600 hover:bg-slate-100'
                             }`}
                           >
-                            🎉 {post.reaction_count}
+                            🎉 {post.reaction_count + (reactions[post.id] === '🎉' ? 1 : 0)}
                           </button>
                           <button
                             onClick={(e) => {
                               e.stopPropagation()
                               handleReplyClick(post.id)
                             }}
+                            aria-label="Open replies"
+                            aria-expanded={expandedReplies.has(post.id)}
                             className="flex items-center gap-1 px-2 py-1 rounded-md text-slate-600 hover:bg-slate-100 transition-colors"
                           >
                             💬 Reply
@@ -531,6 +554,7 @@ export default function CommunityClient({ user }: CommunityClientProps) {
                               e.stopPropagation()
                               handleSave(post.id)
                             }}
+                            aria-label={savedPosts.has(post.id) ? 'Unsave post' : 'Save post'}
                             className={`flex items-center gap-1 px-2 py-1 rounded-md transition-colors ${
                               savedPosts.has(post.id) ? 'text-yellow-600' : 'text-slate-600 hover:bg-slate-100'
                             }`}
@@ -581,13 +605,15 @@ export default function CommunityClient({ user }: CommunityClientProps) {
               ))}
             </AnimatePresence>
 
-            {posts.length === 0 && (
+            {filteredPosts.length === 0 && (
               <Card className="backdrop-blur-xl bg-white/80 border-white/20 shadow-xl">
                 <CardContent className="py-12 text-center">
                   <MessageSquare className="h-12 w-12 mx-auto mb-4 text-slate-400" />
-                  <h3 className="text-lg font-semibold mb-2">No posts yet</h3>
+                  <h3 className="text-lg font-semibold mb-2">
+                    {debouncedSearch ? 'No posts match your search' : 'No posts yet'}
+                  </h3>
                   <p className="text-slate-500 mb-4">
-                    Be the first to share in this category!
+                    {debouncedSearch ? 'Try another term or post your own topic.' : 'Be the first to share in this category!'}
                   </p>
                   <Button onClick={() => setShowCreatePost(true)}>
                     <Plus className="h-4 w-4 mr-2" />

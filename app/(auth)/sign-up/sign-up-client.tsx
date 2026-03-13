@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
@@ -25,6 +25,24 @@ export default function SignUpClient() {
   const [showPassword, setShowPassword] = useState(false)
   const [agreeToTerms, setAgreeToTerms] = useState(false)
   const router = useRouter()
+
+  const errorIds = useMemo(() => ({
+    email: 'sign-up-email-error',
+    password: 'sign-up-password-error',
+    displayName: 'sign-up-displayname-error',
+    form: 'sign-up-form-status',
+    passwordHint: 'sign-up-password-hint'
+  }), [])
+
+  const passwordFeedback = useMemo(() => {
+    const lengthScore = formData.password.length >= 12 ? 2 : formData.password.length >= 8 ? 1 : 0
+    const hasMix = /[A-Za-z]/.test(formData.password) && /\d/.test(formData.password)
+    const score = lengthScore + (hasMix ? 1 : 0)
+    if (!formData.password) return { label: 'Add a password to see strength', tone: 'muted' as const }
+    if (score >= 3) return { label: 'Strong password', tone: 'success' as const }
+    if (score === 2) return { label: 'Okay, add a number or more length', tone: 'warn' as const }
+    return { label: 'Too weak — use 8+ chars with letters & numbers', tone: 'error' as const }
+  }, [formData.password])
 
   const handleInputChange = (field: keyof SignUpFormData, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }))
@@ -405,6 +423,10 @@ export default function SignUpClient() {
               <p className="text-gray-600 dark:text-gray-300">Sign up to start your journaling journey with AI insights</p>
             </div>
 
+            <div id={errorIds.form} aria-live="polite" className="sr-only">
+              {Object.values(errors).filter(Boolean).join('. ')}
+            </div>
+
             {showEmailConfirmation && (
               <motion.div
                 initial={{ opacity: 0, height: 0 }}
@@ -427,7 +449,12 @@ export default function SignUpClient() {
               </motion.div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-6">
+            <form
+              onSubmit={handleSubmit}
+              className="space-y-6"
+              aria-describedby={showEmailConfirmation ? errorIds.form : undefined}
+              aria-busy={isLoading}
+            >
               <div className="space-y-2">
                 <Label htmlFor="displayName" className="text-gray-700 dark:text-gray-300 font-medium">Display Name (Optional)</Label>
                 <Input
@@ -436,12 +463,18 @@ export default function SignUpClient() {
                   value={formData.displayName}
                   onChange={(e) => handleInputChange('displayName', e.target.value)}
                   placeholder="Your name"
+                  autoComplete="nickname"
+                  aria-invalid={!!errors.displayName}
+                  aria-describedby={errors.displayName ? errorIds.displayName : undefined}
                   className={`backdrop-blur-sm bg-white/5 border-white/20 focus:ring-2 focus:ring-purple-400/50 focus:border-purple-400/50 transition-all duration-300 ${errors.displayName ? 'border-red-500 focus:ring-red-400/50' : ''}`}
                 />
                 {errors.displayName && (
                   <motion.p
                     initial={{ opacity: 0, y: -10 }}
                     animate={{ opacity: 1, y: 0 }}
+                    id={errorIds.displayName}
+                    role="alert"
+                    aria-live="polite"
                     className="text-sm text-red-500 flex items-center gap-1"
                   >
                     <AlertCircle className="h-3 w-3" />
@@ -455,16 +488,22 @@ export default function SignUpClient() {
                 <Input
                   id="email"
                   type="email"
+                  autoComplete="email"
                   value={formData.email}
                   onChange={(e) => handleInputChange('email', e.target.value)}
                   placeholder="your@email.com"
                   required
+                  aria-invalid={!!errors.email}
+                  aria-describedby={errors.email ? errorIds.email : undefined}
                   className={`backdrop-blur-sm bg-white/5 border-white/20 focus:ring-2 focus:ring-purple-400/50 focus:border-purple-400/50 transition-all duration-300 ${errors.email ? 'border-red-500 focus:ring-red-400/50' : ''}`}
                 />
                 {errors.email && (
                   <motion.p
                     initial={{ opacity: 0, y: -10 }}
                     animate={{ opacity: 1, y: 0 }}
+                    id={errorIds.email}
+                    role="alert"
+                    aria-live="polite"
                     className="text-sm text-red-500 flex items-center gap-1"
                   >
                     <AlertCircle className="h-3 w-3" />
@@ -479,16 +518,20 @@ export default function SignUpClient() {
                   <Input
                     id="password"
                     type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
                     value={formData.password}
                     onChange={(e) => handleInputChange('password', e.target.value)}
                     placeholder="Create a password"
                     required
                     minLength={6}
+                    aria-invalid={!!errors.password}
+                    aria-describedby={(errors.password ? errorIds.password : '') || errorIds.passwordHint}
                     className={`backdrop-blur-sm bg-white/5 border-white/20 focus:ring-2 focus:ring-purple-400/50 focus:border-purple-400/50 transition-all duration-300 pr-10 ${errors.password ? 'border-red-500 focus:ring-red-400/50' : ''}`}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
                     className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors duration-200"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -498,12 +541,29 @@ export default function SignUpClient() {
                   <motion.p
                     initial={{ opacity: 0, y: -10 }}
                     animate={{ opacity: 1, y: 0 }}
+                    id={errorIds.password}
+                    role="alert"
+                    aria-live="polite"
                     className="text-sm text-red-500 flex items-center gap-1"
                   >
                     <AlertCircle className="h-3 w-3" />
                     {errors.password}
                   </motion.p>
                 )}
+                <div
+                  id={errorIds.passwordHint}
+                  className={`text-xs ${
+                    passwordFeedback.tone === 'success'
+                      ? 'text-green-600'
+                      : passwordFeedback.tone === 'warn'
+                        ? 'text-amber-600'
+                        : passwordFeedback.tone === 'error'
+                          ? 'text-red-600'
+                          : 'text-gray-500'
+                  }`}
+                >
+                  {passwordFeedback.label}
+                </div>
               </div>
 
               <div className="flex items-center justify-between">

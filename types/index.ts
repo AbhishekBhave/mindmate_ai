@@ -10,6 +10,7 @@ export interface Entry {
   user_id: string
   content: string
   created_at: string
+  tags?: string[]
   sentiment?: Sentiment
 }
 

@@ -25,6 +25,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
 
 interface ComprehensiveAnalysis {
   insights?: string[]
@@ -90,19 +91,21 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
   const [isLoading, setIsLoading] = useState(false)
   const [autoSaveStatus, setAutoSaveStatus] = useState<'saving' | 'saved' | 'idle'>('idle')
   const [placeholderText, setPlaceholderText] = useState('How are you feeling today? What\'s on your mind?')
+  const [hydrating, setHydrating] = useState(true)
   const [lastAnalysis, setLastAnalysis] = useState<LastAnalysis | null>(null)
   const [showMoodChart, setShowMoodChart] = useState(true)
   const [expandedEntry, setExpandedEntry] = useState<string | null>(null)
   const [showSettings, setShowSettings] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const router = useRouter()
 
   // Filter entries based on search query
   const filteredEntries = entries.filter(entry => {
-    if (!searchQuery.trim()) return true
-    const query = searchQuery.toLowerCase()
+    if (!debouncedSearch.trim()) return true
+    const query = debouncedSearch.toLowerCase()
     return (
       entry.content.toLowerCase().includes(query) ||
       entry.sentiment?.label.toLowerCase().includes(query) ||
@@ -117,6 +120,16 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
       updateLastAnalysis(entries[0].sentiment)
     }
   }, [entries])
+
+  useEffect(() => {
+    const timeout = setTimeout(() => setHydrating(false), 180)
+    return () => clearTimeout(timeout)
+  }, [])
+
+  useEffect(() => {
+    const timeout = setTimeout(() => setDebouncedSearch(searchQuery), 180)
+    return () => clearTimeout(timeout)
+  }, [searchQuery])
 
   useEffect(() => {
     if (textareaRef.current) {
@@ -724,7 +737,20 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.1 }}
             >
-              <AIInsightsSection entries={entries} lastAnalysis={lastAnalysis} />
+              {hydrating ? (
+                <Card className="backdrop-blur-xl bg-white/70 border-white/20 shadow-xl">
+                  <CardHeader>
+                    <Skeleton className="h-5 w-32" />
+                    <Skeleton className="h-3 w-48" />
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <Skeleton lines={4} />
+                    <Skeleton className="h-28 rounded-xl" />
+                  </CardContent>
+                </Card>
+              ) : (
+                <AIInsightsSection entries={entries} lastAnalysis={lastAnalysis} />
+              )}
             </motion.div>
 
             {/* Recent Entries */}
@@ -772,7 +798,25 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                   )}
                 </CardHeader>
                 <CardContent>
-                  {filteredEntries.length > 0 ? (
+                  {hydrating ? (
+                    <div className="space-y-4">
+                      {Array.from({ length: 3 }).map((_, idx) => (
+                        <div key={idx} className="p-4 rounded-xl border bg-slate-50">
+                          <div className="flex items-center justify-between mb-3">
+                            <div className="flex items-center space-x-3">
+                              <Skeleton className="h-8 w-8 rounded-full" />
+                              <div className="space-y-2">
+                                <Skeleton className="h-3 w-28" />
+                                <Skeleton className="h-3 w-20" />
+                              </div>
+                            </div>
+                            <Skeleton className="h-8 w-20" />
+                          </div>
+                          <Skeleton lines={3} />
+                        </div>
+                      ))}
+                    </div>
+                  ) : filteredEntries.length > 0 ? (
                     <div className="space-y-4">
                       {filteredEntries.slice(0, 10).map((entry, index) => (
                         <motion.div
@@ -821,6 +865,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setExpandedEntry(expandedEntry === entry.id ? null : entry.id)}
+                                aria-label={expandedEntry === entry.id ? 'Collapse entry' : 'Expand entry'}
                               >
                                 {expandedEntry === entry.id ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                               </Button>
@@ -828,6 +873,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                                 variant="ghost" 
                                 size="sm"
                                 onClick={() => handleEditEntry(entry)}
+                                aria-label="Edit entry"
                               >
                                 <Edit2 className="h-4 w-4" />
                               </Button>
@@ -836,6 +882,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                                 size="sm" 
                                 className="text-red-500 hover:text-red-700"
                                 onClick={() => handleDeleteEntry(entry.id)}
+                                aria-label="Delete entry"
                               >
                                 <Trash2 className="h-4 w-4" />
                               </Button>
@@ -956,7 +1003,11 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                         exit={{ opacity: 0, height: 0 }}
                         transition={{ duration: 0.3 }}
                       >
-                        {chartData.length > 0 ? (
+                        {hydrating ? (
+                          <div className="h-[200px]">
+                            <Skeleton className="h-full w-full rounded-xl" />
+                          </div>
+                        ) : chartData.length > 0 ? (
                           <ResponsiveContainer width="100%" height={200}>
                             <AreaChart data={chartData}>
                               <defs>
@@ -1026,59 +1077,72 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  {/* Weekly Stats */}
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="text-center p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
-                      <div className="text-2xl font-bold text-blue-600 dark:text-blue-400">
-                        {insights.weeklyEntries}
+                  {hydrating ? (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-2 gap-4">
+                        <Skeleton className="h-20 rounded-lg" />
+                        <Skeleton className="h-20 rounded-lg" />
                       </div>
-                      <div className="text-sm text-blue-600 dark:text-blue-400">Entries This Week</div>
+                      <Skeleton className="h-32 rounded-lg" />
+                      <Skeleton className="h-16 rounded-lg" />
                     </div>
-                    <div className="text-center p-3 bg-green-50 dark:bg-green-900/20 rounded-lg">
-                      <div className="text-2xl font-bold text-green-600 dark:text-green-400">
-                        {insights.streak}
+                  ) : (
+                    <>
+                      {/* Weekly Stats */}
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="text-center p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
+                          <div className="text-2xl font-bold text-blue-600 dark:text-blue-400">
+                            {insights.weeklyEntries}
+                          </div>
+                          <div className="text-sm text-blue-600 dark:text-blue-400">Entries This Week</div>
+                        </div>
+                        <div className="text-center p-3 bg-green-50 dark:bg-green-900/20 rounded-lg">
+                          <div className="text-2xl font-bold text-green-600 dark:text-green-400">
+                            {insights.streak}
+                          </div>
+                          <div className="text-sm text-green-600 dark:text-green-400">Day Streak</div>
+                        </div>
                       </div>
-                      <div className="text-sm text-green-600 dark:text-green-400">Day Streak</div>
-                    </div>
-                  </div>
 
-                  {/* Mood Distribution */}
-                  <div>
-                    <h4 className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                      Mood Distribution (Last 14 Days)
-                    </h4>
-                    {moodDistributionData.some(d => d.value > 0) ? (
-                      <ResponsiveContainer width="100%" height={120}>
-                        <PieChart>
-                          <Pie
-                            data={moodDistributionData.filter(d => d.value > 0)}
-                            cx="50%"
-                            cy="50%"
-                            innerRadius={30}
-                            outerRadius={50}
-                            dataKey="value"
-                          >
-                            {moodDistributionData.filter(d => d.value > 0).map((entry, index) => (
-                              <Cell key={`cell-${index}`} fill={entry.color} />
-                            ))}
-                          </Pie>
-                          <Tooltip />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    ) : (
-                      <div className="text-center py-4 text-slate-500">
-                        <p className="text-sm">No mood data yet</p>
+                      {/* Mood Distribution */}
+                      <div>
+                        <h4 className="text-sm font-semibold text-slate-700 dark:text-slate-300 mb-2">
+                          Mood Distribution (Last 14 Days)
+                        </h4>
+                        {moodDistributionData.some(d => d.value > 0) ? (
+                          <ResponsiveContainer width="100%" height={120}>
+                            <PieChart>
+                              <Pie
+                                data={moodDistributionData.filter(d => d.value > 0)}
+                                cx="50%"
+                                cy="50%"
+                                innerRadius={30}
+                                outerRadius={50}
+                                dataKey="value"
+                              >
+                                {moodDistributionData.filter(d => d.value > 0).map((entry, index) => (
+                                  <Cell key={`cell-${index}`} fill={entry.color} />
+                                ))}
+                              </Pie>
+                              <Tooltip />
+                            </PieChart>
+                          </ResponsiveContainer>
+                        ) : (
+                          <div className="text-center py-4 text-slate-500">
+                            <p className="text-sm">No mood data yet</p>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
 
-                  {/* Average Mood Score */}
-                  <div className="text-center p-3 bg-purple-50 dark:bg-purple-900/20 rounded-lg">
-                    <div className="text-2xl font-bold text-purple-600 dark:text-purple-400">
-                      {Math.round(insights.avgMoodScore * 100)}%
-                    </div>
-                    <div className="text-sm text-purple-600 dark:text-purple-400">Average Mood Score</div>
-                  </div>
+                      {/* Average Mood Score */}
+                      <div className="text-center p-3 bg-purple-50 dark:bg-purple-900/20 rounded-lg">
+                        <div className="text-2xl font-bold text-purple-600 dark:text-purple-400">
+                          {Math.round(insights.avgMoodScore * 100)}%
+                        </div>
+                        <div className="text-sm text-purple-600 dark:text-purple-400">Average Mood Score</div>
+                      </div>
+                    </>
+                  )}
                 </CardContent>
               </Card>
             </motion.div>
@@ -1151,6 +1215,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
         whileTap={{ scale: 0.9 }}
         className="fixed bottom-8 right-8 w-14 h-14 rounded-full bg-gradient-to-r from-pink-500 to-purple-600 shadow-lg hover:shadow-xl flex items-center justify-center z-50"
         onClick={() => textareaRef.current?.focus()}
+        aria-label="Start a new journal entry"
       >
         <Plus className="h-6 w-6 text-white" />
       </motion.button>

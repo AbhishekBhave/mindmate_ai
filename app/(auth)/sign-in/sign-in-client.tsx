@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
@@ -24,6 +24,12 @@ export default function SignInClient() {
   const [showPassword, setShowPassword] = useState(false)
   const [rememberMe, setRememberMe] = useState(false)
   const router = useRouter()
+
+  const errorIds = useMemo(() => ({
+    email: 'sign-in-email-error',
+    password: 'sign-in-password-error',
+    form: 'sign-in-form-status'
+  }), [])
 
   const handleInputChange = (field: keyof SignInFormData, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }))
@@ -408,6 +414,10 @@ export default function SignInClient() {
               <p className="text-gray-600 dark:text-gray-300">Continue your mental wellness journey</p>
             </div>
 
+            <div id={errorIds.form} aria-live="polite" className="sr-only">
+              {Object.values(errors).filter(Boolean).join('. ')}
+            </div>
+
             {showEmailConfirmation && (
               <motion.div
                 initial={{ opacity: 0, height: 0 }}
@@ -430,22 +440,33 @@ export default function SignInClient() {
               </motion.div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-6">
+            <form
+              onSubmit={handleSubmit}
+              className="space-y-6"
+              aria-describedby={showEmailConfirmation ? errorIds.form : undefined}
+              aria-busy={isLoading}
+            >
               <div className="space-y-2">
                 <Label htmlFor="email" className="text-gray-700 dark:text-gray-300 font-medium">Email</Label>
                 <Input
                   id="email"
                   type="email"
+                  autoComplete="email"
                   value={formData.email}
                   onChange={(e) => handleInputChange('email', e.target.value)}
                   placeholder="your@email.com"
                   required
+                  aria-invalid={!!errors.email}
+                  aria-describedby={errors.email ? errorIds.email : undefined}
                   className={`backdrop-blur-sm bg-white/5 border-white/20 focus:ring-2 focus:ring-purple-400/50 focus:border-purple-400/50 transition-all duration-300 ${errors.email ? 'border-red-500 focus:ring-red-400/50' : ''}`}
                 />
                 {errors.email && (
                   <motion.p
                     initial={{ opacity: 0, y: -10 }}
                     animate={{ opacity: 1, y: 0 }}
+                    id={errorIds.email}
+                    role="alert"
+                    aria-live="polite"
                     className="text-sm text-red-500 flex items-center gap-1"
                   >
                     <AlertCircle className="h-3 w-3" />
@@ -460,15 +481,19 @@ export default function SignInClient() {
                   <Input
                     id="password"
                     type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
                     value={formData.password}
                     onChange={(e) => handleInputChange('password', e.target.value)}
                     placeholder="Enter your password"
                     required
+                    aria-invalid={!!errors.password}
+                    aria-describedby={errors.password ? errorIds.password : undefined}
                     className={`backdrop-blur-sm bg-white/5 border-white/20 focus:ring-2 focus:ring-purple-400/50 focus:border-purple-400/50 transition-all duration-300 pr-10 ${errors.password ? 'border-red-500 focus:ring-red-400/50' : ''}`}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
                     className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors duration-200"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -478,11 +503,19 @@ export default function SignInClient() {
                   <motion.p
                     initial={{ opacity: 0, y: -10 }}
                     animate={{ opacity: 1, y: 0 }}
+                    id={errorIds.password}
+                    role="alert"
+                    aria-live="polite"
                     className="text-sm text-red-500 flex items-center gap-1"
                   >
                     <AlertCircle className="h-3 w-3" />
                     {errors.password}
                   </motion.p>
+                )}
+                {!errors.password && (
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    Use at least 6 characters with a mix of letters and numbers.
+                  </p>
                 )}
               </div>
 

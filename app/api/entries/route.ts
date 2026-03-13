@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
 
     const userId = user.id
 
-    const { content } = await request.json()
+    const { content, tags } = await request.json()
 
     if (!content) {
       return NextResponse.json(
@@ -36,12 +36,20 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Validate and sanitize tags
+    const sanitizedTags = Array.isArray(tags) 
+      ? tags.filter(t => typeof t === 'string' && t.trim().length > 0)
+             .map(t => t.trim().toLowerCase())
+             .slice(0, 5) // Max 5 tags
+      : []
+
     // Create the entry
     const { data: entry, error: entryError } = await supabaseAdmin
       .from('entries')
       .insert({
         user_id: userId,
-        content: content.trim()
+        content: content.trim(),
+        tags: sanitizedTags
       })
       .select()
       .single()
@@ -248,7 +256,13 @@ export async function GET(request: NextRequest) {
 
     const userId = user.id
 
-    const { data: entries, error } = await supabaseAdmin
+    // Get optional search query and tag filter
+    const url = new URL(request.url)
+    const searchQuery = url.searchParams.get('search')
+    const tagFilter = url.searchParams.get('tag')
+    const moodFilter = url.searchParams.get('mood')
+
+    let query = supabaseAdmin
       .from('entries')
       .select(`
         *,
@@ -268,6 +282,13 @@ export async function GET(request: NextRequest) {
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
       .limit(50)
+
+    // Apply tag filter if provided
+    if (tagFilter) {
+      query = query.contains('tags', [tagFilter])
+    }
+
+    const { data: entries, error } = await query
 
     if (error) {
       console.error('Error fetching entries:', error)
