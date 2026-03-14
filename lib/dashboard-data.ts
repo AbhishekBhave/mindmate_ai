@@ -45,6 +45,8 @@ export interface DashboardData {
   }
 }
 
+type DashboardEntry = DashboardData['entries'][number]
+
 /**
  * Server-side function to fetch all dashboard data for a user
  * Uses two separate queries to avoid RLS join issues
@@ -72,7 +74,7 @@ export async function getDashboardData(): Promise<DashboardData> {
   // Query 1: Fetch entries (last 30 days) using explicit RLS-aware query
   const entriesResult = await supabaseAdmin
     .from('entries')
-    .select('id, content, created_at, word_count, reading_time')
+    .select('id, content, created_at, word_count, reading_time, tags')
     .eq('user_id', userId)
     .gte('created_at', cutoffDate)
     .order('created_at', { ascending: true })
@@ -184,7 +186,7 @@ export async function getDashboardData(): Promise<DashboardData> {
  * Transform entries into mood graph data
  * Buckets entries by day, averages scores, determines labels
  */
-function transformEntriesToMoodGraph(entries: any[]) {
+function transformEntriesToMoodGraph(entries: DashboardEntry[]) {
   const dayBuckets = new Map<string, { scores: number[], labels: string[] }>()
 
   // Group entries by day
@@ -242,7 +244,7 @@ function transformEntriesToMoodGraph(entries: any[]) {
  * Calculate insights from entries
  * Computes weekly entries, average mood, distribution, streak
  */
-function calculateInsights(entries: any[]) {
+function calculateInsights(entries: DashboardEntry[]) {
   if (entries.length === 0) {
     return {
       weeklyEntries: 0,
@@ -279,6 +281,7 @@ function calculateInsights(entries: any[]) {
       entry.sentiment
     )
     .forEach(entry => {
+      if (!entry.sentiment) return
       const label = entry.sentiment.label
       if (label === 'positive') moodDistribution.positive++
       else if (label === 'negative') moodDistribution.negative++
@@ -299,7 +302,7 @@ function calculateInsights(entries: any[]) {
 /**
  * Calculate consecutive day streak from entries
  */
-function calculateStreak(entries: any[]): number {
+function calculateStreak(entries: DashboardEntry[]): number {
   if (entries.length === 0) return 0
 
   // Get unique dates with entries

@@ -70,11 +70,11 @@ export function TagInput({
   }
 
   const tagColors = [
-    'bg-purple-100 text-purple-700 hover:bg-purple-200',
-    'bg-blue-100 text-blue-700 hover:bg-blue-200',
-    'bg-green-100 text-green-700 hover:bg-green-200',
-    'bg-orange-100 text-orange-700 hover:bg-orange-200',
-    'bg-pink-100 text-pink-700 hover:bg-pink-200',
+    'bg-purple-100 text-purple-700 hover:bg-purple-200 dark:bg-purple-900/40 dark:text-purple-300 dark:hover:bg-purple-900/60',
+    'bg-blue-100 text-blue-700 hover:bg-blue-200 dark:bg-blue-900/40 dark:text-blue-300 dark:hover:bg-blue-900/60',
+    'bg-green-100 text-green-700 hover:bg-green-200 dark:bg-green-900/40 dark:text-green-300 dark:hover:bg-green-900/60',
+    'bg-orange-100 text-orange-700 hover:bg-orange-200 dark:bg-orange-900/40 dark:text-orange-300 dark:hover:bg-orange-900/60',
+    'bg-pink-100 text-pink-700 hover:bg-pink-200 dark:bg-pink-900/40 dark:text-pink-300 dark:hover:bg-pink-900/60',
   ]
 
   const getTagColor = (index: number) => tagColors[index % tagColors.length]
@@ -116,7 +116,7 @@ export function TagInput({
               onFocus={() => setShowSuggestions(true)}
               onKeyDown={handleKeyDown}
               placeholder={tags.length === 0 ? placeholder : 'Add more...'}
-              className="border-none shadow-none focus-visible:ring-0 bg-transparent h-7 px-1"
+              className="border-none shadow-none focus-visible:ring-0 bg-transparent h-7 px-1 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400"
             />
           </div>
         )}

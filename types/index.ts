@@ -10,8 +10,10 @@ export interface Entry {
   user_id: string
   content: string
   created_at: string
+  word_count?: number
+  reading_time?: number
   tags?: string[]
-  sentiment?: Sentiment
+  sentiment?: Sentiment | Sentiment[]
 }
 
 export interface Sentiment {
@@ -19,7 +21,16 @@ export interface Sentiment {
   entry_id: string
   score: number
   label: 'positive' | 'neutral' | 'negative'
+  confidence?: number
   summary?: string
+  ai_feedback?: string
+  emotions?: string[]
+  comprehensive_analysis?: {
+    insights?: string[]
+    suggestions?: string[]
+    patterns?: string[]
+    growthAreas?: string[]
+  } | null
   created_at: string
 }
 

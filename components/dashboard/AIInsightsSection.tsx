@@ -246,7 +246,7 @@ export function AIInsightsSection({ entries, lastAnalysis }: AIInsightsSectionPr
       initial={{ opacity: 0, y: -20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.6 }}
-      className="backdrop-blur-xl bg-white/10 border border-white/20 rounded-2xl p-8 mb-8 shadow-[0_0_40px_rgba(183,148,246,0.4)] hover:shadow-[0_0_50px_rgba(183,148,246,0.5)] transition-all duration-300"
+      className="backdrop-blur-xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/70 rounded-2xl p-8 mb-8 shadow-[0_0_30px_rgba(183,148,246,0.22)] hover:shadow-[0_0_40px_rgba(183,148,246,0.3)] transition-all duration-300"
     >
       {/* Header */}
       <div className="flex items-center mb-6">

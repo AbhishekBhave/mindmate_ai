@@ -8,7 +8,7 @@ export function AnimatedBackground() {
       {/* Neural Network Pattern */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none z-[-1]">
         <motion.div
-          className="absolute inset-0 opacity-5"
+          className="absolute inset-0 opacity-3"
           animate={{
             backgroundPosition: ['0% 0%', '100% 100%'],
           }}
@@ -31,7 +31,7 @@ export function AnimatedBackground() {
           return (
             <motion.div
               key={i}
-              className="absolute w-40 h-40 rounded-full bg-gradient-to-r from-purple-400/20 to-indigo-500/20 blur-3xl"
+              className="absolute w-40 h-40 rounded-full bg-gradient-to-r from-purple-400/12 to-indigo-500/12 blur-3xl"
               style={{
                 left: `${left}%`,
                 top: `${top}%`,
@@ -84,7 +84,7 @@ export function AnimatedBackground() {
 
       {/* Floating particles */}
       <div className="absolute inset-0 pointer-events-none">
-        {[...Array(30)].map((_, i) => {
+        {[...Array(18)].map((_, i) => {
           const left = ((i * 7) % 100) + (i * 3) % 20
           const top = ((i * 11) % 100) + (i * 5) % 15
           const duration = 12 + (i % 12)
@@ -93,7 +93,7 @@ export function AnimatedBackground() {
           return (
             <motion.div
               key={i}
-              className="absolute w-1.5 h-1.5 bg-purple-400/30 rounded-full"
+              className="absolute w-1.5 h-1.5 bg-purple-400/20 rounded-full"
               style={{
                 left: `${left}%`,
                 top: `${top}%`,

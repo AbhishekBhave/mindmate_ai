@@ -82,9 +82,9 @@ export function DashboardAnalyzer({ onAnalysisComplete }: DashboardAnalyzerProps
   }
 
   const getConfidenceColor = (confidence: number) => {
-    if (confidence >= 80) return 'text-green-600 bg-green-100'
-    if (confidence >= 60) return 'text-yellow-600 bg-yellow-100'
-    return 'text-orange-600 bg-orange-100'
+    if (confidence >= 80) return 'text-green-700 bg-green-100 dark:text-green-300 dark:bg-green-900/30'
+    if (confidence >= 60) return 'text-yellow-700 bg-yellow-100 dark:text-yellow-300 dark:bg-yellow-900/30'
+    return 'text-orange-700 bg-orange-100 dark:text-orange-300 dark:bg-orange-900/30'
   }
 
   const getConfidenceLabel = (confidence: number) => {
@@ -94,7 +94,7 @@ export function DashboardAnalyzer({ onAnalysisComplete }: DashboardAnalyzerProps
   }
 
   return (
-    <Card className="backdrop-blur-xl bg-white/80 border-white/20 shadow-xl hover:shadow-2xl transition-all duration-300">
+    <Card className="backdrop-blur-xl bg-white/85 dark:bg-slate-900/70 border-slate-200/70 dark:border-slate-700/70 shadow-xl hover:shadow-2xl transition-all duration-300">
       <CardHeader>
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-3">
