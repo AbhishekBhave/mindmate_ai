@@ -26,6 +26,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { TagInput, JOURNAL_TAG_SUGGESTIONS } from '@/components/ui/tag-input'
+import { mergeSavedEntry } from '@/lib/journal-entry-client'
 
 interface ComprehensiveAnalysis {
   insights?: string[]
@@ -53,6 +55,7 @@ interface Entry {
   created_at: string
   word_count?: number
   reading_time?: number
+  tags?: string[]
   sentiment?: EntrySentiment
 }
 
@@ -83,11 +86,16 @@ const COLORS = {
   }
 }
 
+const DASHBOARD_SURFACE_CLASS =
+  'backdrop-blur-xl bg-white/85 dark:bg-slate-900/70 border-slate-200/70 dark:border-slate-700/70 shadow-xl'
+
 export default function DashboardClient({ user, initialData }: DashboardClientProps) {
   const [entries, setEntries] = useState<Entry[]>(initialData.entries)
   const [moodGraph, setMoodGraph] = useState(initialData.moodGraph)
   const [insights, setInsights] = useState(initialData.insights)
   const [newEntry, setNewEntry] = useState('')
+  const [entryTags, setEntryTags] = useState<string[]>([])
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [autoSaveStatus, setAutoSaveStatus] = useState<'saving' | 'saved' | 'idle'>('idle')
   const [placeholderText, setPlaceholderText] = useState('How are you feeling today? What\'s on your mind?')
@@ -108,6 +116,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
     const query = debouncedSearch.toLowerCase()
     return (
       entry.content.toLowerCase().includes(query) ||
+      entry.tags?.some(tag => tag.toLowerCase().includes(query)) ||
       entry.sentiment?.label.toLowerCase().includes(query) ||
       entry.sentiment?.emotions?.some(e => e.toLowerCase().includes(query)) ||
       entry.sentiment?.ai_feedback?.toLowerCase().includes(query)
@@ -162,7 +171,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [newEntry, searchQuery])
+  }, [newEntry, searchQuery, editingEntryId, entryTags])
 
   const refreshDashboard = async () => {
     try {
@@ -227,22 +236,23 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
     e.preventDefault()
     if (!newEntry.trim() || !user?.id) return
 
-    const entryContent = newEntry
+    const entryContent = newEntry.trim()
+    const isEditing = !!editingEntryId
     setIsLoading(true)
     setAutoSaveStatus('saving')
     
     try {
-      console.log('📝 [DASHBOARD] Submitting entry...')
+      console.log('📝 [DASHBOARD] Submitting entry...', { isEditing })
+      const requestBody = isEditing
+        ? { entryId: editingEntryId, content: entryContent, tags: entryTags }
+        : { content: entryContent, tags: entryTags }
       
-      // Submit entry with analysis to the API
       const response = await fetch('/api/entries', {
-        method: 'POST',
+        method: isEditing ? 'PUT' : 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          content: entryContent
-        }),
+        body: JSON.stringify(requestBody),
       })
 
       const data = await response.json()
@@ -260,6 +270,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
           created_at: data.data.created_at,
           word_count: data.data.word_count,
           reading_time: data.data.reading_time,
+          tags: Array.isArray(data.data.tags) ? data.data.tags : [],
           sentiment: sentiment ? {
             id: sentiment.id,
             entry_id: sentiment.entry_id,
@@ -274,15 +285,21 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
           } : undefined
         }
 
-        // Optimistically add new entry to top of list immediately
-        setEntries(prev => [newEntry, ...prev])
-        
-        // Update mood graph by recalculating with new entry
-        const updatedGraph = recalculateMoodGraph([newEntry, ...entries])
+        let updatedEntries: Entry[] = []
+        setEntries(prev => {
+          updatedEntries = mergeSavedEntry(prev, newEntry, editingEntryId)
+          return updatedEntries
+        })
+
+        const entriesForMetrics = updatedEntries.length > 0
+          ? updatedEntries
+          : mergeSavedEntry(entries, newEntry, editingEntryId)
+
+        // Update mood graph and insights from the latest entry list snapshot.
+        const updatedGraph = recalculateMoodGraph(entriesForMetrics)
         setMoodGraph(updatedGraph)
         
-        // Update insights
-        const updatedInsights = calculateInsightsFromEntries([newEntry, ...entries])
+        const updatedInsights = calculateInsightsFromEntries(entriesForMetrics)
         setInsights(updatedInsights)
         
         // Update last analysis for AI guidance using comprehensive analysis if available
@@ -308,11 +325,15 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
           })
         }
         
-        toast.success('Entry saved successfully! 🎉', {
-          description: 'Your thoughts have been recorded and analyzed',
+        toast.success(isEditing ? 'Entry updated successfully! 🎉' : 'Entry saved successfully! 🎉', {
+          description: isEditing
+            ? 'Your entry has been updated'
+            : 'Your thoughts have been recorded and analyzed',
         })
         
         setNewEntry('')
+        setEntryTags([])
+        setEditingEntryId(null)
         setAutoSaveStatus('saved')
         
         // Reset status after 2 seconds
@@ -481,6 +502,11 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
 
       if (data.ok) {
         toast.success('Entry deleted successfully')
+        if (editingEntryId === entryId) {
+          setEditingEntryId(null)
+          setNewEntry('')
+          setEntryTags([])
+        }
         await refreshDashboard()
       } else {
         toast.error(data.error || 'Failed to delete entry')
@@ -492,6 +518,8 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
 
   const handleEditEntry = (entry: Entry) => {
     setNewEntry(entry.content)
+    setEntryTags(entry.tags || [])
+    setEditingEntryId(entry.id)
     textareaRef.current?.focus()
     // Scroll to top
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -510,19 +538,28 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
     return `${diffDays}d ago`
   }
 
-  const getSentimentColor = (sentiment: string) => {
+  const getSentimentEntryClass = (sentiment: string | undefined) => {
     switch (sentiment) {
-      case 'positive': return COLORS.positive
-      case 'negative': return COLORS.negative
-      default: return COLORS.neutral
+      case 'positive':
+        return 'bg-emerald-50 border-emerald-200 dark:bg-emerald-950/35 dark:border-emerald-800/60'
+      case 'negative':
+        return 'bg-red-50 border-red-200 dark:bg-red-950/35 dark:border-red-800/60'
+      case 'neutral':
+        return 'bg-amber-50 border-amber-200 dark:bg-amber-950/35 dark:border-amber-800/60'
+      default:
+        return 'bg-slate-50 border-slate-200 dark:bg-slate-900/50 dark:border-slate-700'
     }
   }
 
-  const getSentimentBackground = (sentiment: string) => {
+  const getSentimentBadgeClass = (sentiment: string | undefined) => {
     switch (sentiment) {
-      case 'positive': return COLORS.background.positive
-      case 'negative': return COLORS.background.negative
-      default: return COLORS.background.neutral
+      case 'positive':
+        return 'bg-emerald-100 text-emerald-700 border-emerald-300 dark:bg-emerald-900/35 dark:text-emerald-300 dark:border-emerald-700'
+      case 'negative':
+        return 'bg-red-100 text-red-700 border-red-300 dark:bg-red-900/35 dark:text-red-300 dark:border-red-700'
+      case 'neutral':
+      default:
+        return 'bg-amber-100 text-amber-700 border-amber-300 dark:bg-amber-900/35 dark:text-amber-300 dark:border-amber-700'
     }
   }
 
@@ -628,7 +665,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6 }}
             >
-              <Card className="backdrop-blur-xl bg-white/80 border-white/20 shadow-xl hover:shadow-2xl transition-all duration-300">
+              <Card className={`${DASHBOARD_SURFACE_CLASS} hover:shadow-2xl transition-all duration-300`}>
                 <CardHeader>
                   <CardTitle className="flex items-center text-2xl text-slate-800 dark:text-slate-200">
                     <Heart className="h-6 w-6 text-pink-500 mr-3" />
@@ -640,21 +677,50 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                 </CardHeader>
                 <CardContent>
                   <form onSubmit={handleSubmitEntry} className="space-y-4">
+                    {editingEntryId && (
+                      <div className="flex items-center justify-between rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-800/70 dark:bg-blue-950/30 px-3 py-2 text-sm text-blue-700 dark:text-blue-300">
+                        <span>Editing an existing entry</span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setEditingEntryId(null)
+                            setNewEntry('')
+                            setEntryTags([])
+                          }}
+                        >
+                          Cancel edit
+                        </Button>
+                      </div>
+                    )}
+
                     <div className="relative">
                       <Textarea
                         ref={textareaRef}
                         placeholder={placeholderText}
                         value={newEntry}
                         onChange={(e) => setNewEntry(e.target.value)}
-                        className="min-h-[200px] resize-none border-slate-200 focus:border-pink-300 focus:ring-pink-200 transition-all duration-300"
+                        className="min-h-[200px] resize-none border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/80 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:border-pink-300 dark:focus:border-pink-400 focus:ring-pink-200 dark:focus:ring-pink-400/40 transition-all duration-300"
                         required
                       />
                       
                       {/* Character counter and keyboard hint */}
-                      <div className="absolute bottom-3 right-3 flex items-center gap-3 text-xs text-slate-500">
+                      <div className="absolute bottom-3 right-3 flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
                         <span>{newEntry.length} characters</span>
                         <span className="hidden sm:inline opacity-60">⌘+Enter to submit</span>
                       </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <p className="text-sm text-slate-600 dark:text-slate-400">Tags (optional):</p>
+                      <TagInput
+                        tags={entryTags}
+                        onTagsChange={setEntryTags}
+                        suggestions={JOURNAL_TAG_SUGGESTIONS}
+                        placeholder="Add a topic tag..."
+                        maxTags={5}
+                      />
                     </div>
 
                     {/* Suggested Prompts */}
@@ -666,7 +732,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                             key={index}
                             type="button"
                             onClick={() => handlePromptClick(prompt)}
-                            className="px-3 py-1 text-sm bg-slate-100 hover:bg-pink-100 text-slate-700 rounded-full transition-colors duration-200"
+                            className="px-3 py-1 text-sm bg-slate-100 hover:bg-pink-100 dark:bg-slate-800 dark:hover:bg-pink-900/40 text-slate-700 dark:text-slate-200 rounded-full transition-colors duration-200"
                             whileHover={{ scale: 1.05 }}
                             whileTap={{ scale: 0.95 }}
                           >
@@ -721,7 +787,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                         ) : (
                           <>
                             <Send className="h-5 w-5 mr-2" />
-                            Save & Analyze Entry
+                            {editingEntryId ? 'Update Entry' : 'Save & Analyze Entry'}
                           </>
                         )}
                       </Button>
@@ -738,7 +804,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
               transition={{ duration: 0.6, delay: 0.1 }}
             >
               {hydrating ? (
-                <Card className="backdrop-blur-xl bg-white/70 border-white/20 shadow-xl">
+                <Card className={`${DASHBOARD_SURFACE_CLASS} bg-white/75 dark:bg-slate-900/65`}>
                   <CardHeader>
                     <Skeleton className="h-5 w-32" />
                     <Skeleton className="h-3 w-48" />
@@ -759,7 +825,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.2 }}
             >
-              <Card className="backdrop-blur-xl bg-white/80 border-white/20 shadow-xl">
+              <Card className={DASHBOARD_SURFACE_CLASS}>
                 <CardHeader>
                   <div className="flex items-center justify-between">
                     <div>
@@ -780,12 +846,12 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                       placeholder="Search entries by content, emotion, or mood..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="pl-10 pr-10 bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
+                      className="pl-10 pr-10 bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400"
                     />
                     {searchQuery && (
                       <button
                         onClick={() => setSearchQuery('')}
-                        className="absolute right-3 top-1/2 transform -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                        className="absolute right-3 top-1/2 transform -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                       >
                         <X className="h-4 w-4" />
                       </button>
@@ -793,7 +859,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                   </div>
                   {searchQuery && (
                     <p className="text-sm text-slate-500 mt-2">
-                      Found {filteredEntries.length} {filteredEntries.length === 1 ? 'entry' : 'entries'} matching "{searchQuery}"
+                      Found {filteredEntries.length} {filteredEntries.length === 1 ? 'entry' : 'entries'} matching &quot;{searchQuery}&quot;
                     </p>
                   )}
                 </CardHeader>
@@ -824,13 +890,9 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                           initial={{ opacity: 0, y: 20 }}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ delay: index * 0.1 }}
-                          className={`p-4 rounded-xl border transition-all duration-300 hover:shadow-lg ${
+                          className={`p-4 rounded-xl border transition-all duration-300 hover:shadow-lg ${getSentimentEntryClass(entry.sentiment?.label)} ${
                             expandedEntry === entry.id ? 'shadow-lg' : 'shadow-sm'
                           }`}
-                          style={{
-                            backgroundColor: entry.sentiment ? getSentimentBackground(entry.sentiment.label) : '#F8FAFC',
-                            borderColor: entry.sentiment ? getSentimentColor(entry.sentiment.label) : '#E2E8F0'
-                          }}
                         >
                           <div className="flex items-start justify-between mb-3">
                             <div className="flex items-center space-x-3">
@@ -843,11 +905,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                                   {entry.sentiment && typeof entry.sentiment.confidence === 'number' && !isNaN(entry.sentiment.confidence) && entry.sentiment.confidence > 0 && (
                                     <Badge 
                                       variant="secondary" 
-                                      className="text-xs"
-                                      style={{ 
-                                        backgroundColor: getSentimentColor(entry.sentiment.label) + '20',
-                                        color: getSentimentColor(entry.sentiment.label)
-                                      }}
+                                      className={`text-xs border ${getSentimentBadgeClass(entry.sentiment.label)}`}
                                     >
                                       {Math.round(entry.sentiment.confidence * 100)}% confidence
                                     </Badge>
@@ -895,6 +953,16 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                             {entry.content}
                           </p>
 
+                          {entry.tags && entry.tags.length > 0 && (
+                            <div className="mt-3 flex flex-wrap gap-1">
+                              {entry.tags.map((tag, idx) => (
+                                <Badge key={`${tag}-${idx}`} variant="secondary" className="text-xs bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300">
+                                  #{tag}
+                                </Badge>
+                              ))}
+                            </div>
+                          )}
+
                           {entry.sentiment?.emotions && entry.sentiment.emotions.length > 0 && (
                             <div className="mt-3 flex flex-wrap gap-1">
                               {entry.sentiment.emotions.map((emotion, idx) => (
@@ -915,12 +983,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                                   </span>
                                   <Badge 
                                     variant="secondary"
-                                    className="text-xs px-2 py-0.5"
-                                    style={{
-                                      backgroundColor: getSentimentColor(entry.sentiment.label) + '20',
-                                      color: getSentimentColor(entry.sentiment.label),
-                                      borderColor: getSentimentColor(entry.sentiment.label)
-                                    }}
+                                    className={`text-xs px-2 py-0.5 border ${getSentimentBadgeClass(entry.sentiment.label)}`}
                                   >
                                     <div className="flex items-center gap-1">
                                       {getSentimentIcon(entry.sentiment.label)}
@@ -978,7 +1041,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.6, delay: 0.3 }}
             >
-              <Card className="backdrop-blur-xl bg-white/80 border-white/20 shadow-xl">
+              <Card className={DASHBOARD_SURFACE_CLASS}>
                 <CardHeader>
                   <div className="flex items-center justify-between">
                     <CardTitle className="flex items-center text-lg text-slate-800 dark:text-slate-200">
@@ -1069,7 +1132,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.6, delay: 0.4 }}
             >
-              <Card className="backdrop-blur-xl bg-white/80 border-white/20 shadow-xl">
+              <Card className={DASHBOARD_SURFACE_CLASS}>
                 <CardHeader>
                   <CardTitle className="flex items-center text-lg text-slate-800 dark:text-slate-200">
                     <Target className="h-5 w-5 text-blue-500 mr-2" />
@@ -1171,7 +1234,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
           transition={{ duration: 0.6, delay: 0.6 }}
           className="mt-8"
         >
-          <Card className="backdrop-blur-xl bg-white/80 border-white/20 shadow-xl hover:shadow-2xl transition-all duration-300">
+          <Card className={`${DASHBOARD_SURFACE_CLASS} hover:shadow-2xl transition-all duration-300`}>
             <CardHeader>
               <div className="flex items-center justify-between">
                 <div>
@@ -1187,7 +1250,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
             </CardHeader>
             <CardContent>
               <p className="text-sm text-slate-600 dark:text-slate-400 mb-4">
-                Join our anonymous community space where you can share experiences, find support, and connect with others who understand what you're going through.
+                Join our anonymous community space where you can share experiences, find support, and connect with others who understand what you&apos;re going through.
               </p>
               <motion.div
                 whileHover={{ scale: 1.02 }}
