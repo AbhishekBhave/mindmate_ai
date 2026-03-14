@@ -26,6 +26,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { TagInput, JOURNAL_TAG_SUGGESTIONS } from '@/components/ui/tag-input'
+import { mergeSavedEntry } from '@/lib/journal-entry-client'
 
 interface ComprehensiveAnalysis {
   insights?: string[]
@@ -53,6 +55,7 @@ interface Entry {
   created_at: string
   word_count?: number
   reading_time?: number
+  tags?: string[]
   sentiment?: EntrySentiment
 }
 
@@ -88,6 +91,8 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
   const [moodGraph, setMoodGraph] = useState(initialData.moodGraph)
   const [insights, setInsights] = useState(initialData.insights)
   const [newEntry, setNewEntry] = useState('')
+  const [entryTags, setEntryTags] = useState<string[]>([])
+  const [editingEntryId, setEditingEntryId] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [autoSaveStatus, setAutoSaveStatus] = useState<'saving' | 'saved' | 'idle'>('idle')
   const [placeholderText, setPlaceholderText] = useState('How are you feeling today? What\'s on your mind?')
@@ -108,6 +113,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
     const query = debouncedSearch.toLowerCase()
     return (
       entry.content.toLowerCase().includes(query) ||
+      entry.tags?.some(tag => tag.toLowerCase().includes(query)) ||
       entry.sentiment?.label.toLowerCase().includes(query) ||
       entry.sentiment?.emotions?.some(e => e.toLowerCase().includes(query)) ||
       entry.sentiment?.ai_feedback?.toLowerCase().includes(query)
@@ -162,7 +168,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [newEntry, searchQuery])
+  }, [newEntry, searchQuery, editingEntryId, entryTags])
 
   const refreshDashboard = async () => {
     try {
@@ -227,22 +233,23 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
     e.preventDefault()
     if (!newEntry.trim() || !user?.id) return
 
-    const entryContent = newEntry
+    const entryContent = newEntry.trim()
+    const isEditing = !!editingEntryId
     setIsLoading(true)
     setAutoSaveStatus('saving')
     
     try {
-      console.log('📝 [DASHBOARD] Submitting entry...')
+      console.log('📝 [DASHBOARD] Submitting entry...', { isEditing })
+      const requestBody = isEditing
+        ? { entryId: editingEntryId, content: entryContent, tags: entryTags }
+        : { content: entryContent, tags: entryTags }
       
-      // Submit entry with analysis to the API
       const response = await fetch('/api/entries', {
-        method: 'POST',
+        method: isEditing ? 'PUT' : 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          content: entryContent
-        }),
+        body: JSON.stringify(requestBody),
       })
 
       const data = await response.json()
@@ -260,6 +267,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
           created_at: data.data.created_at,
           word_count: data.data.word_count,
           reading_time: data.data.reading_time,
+          tags: Array.isArray(data.data.tags) ? data.data.tags : [],
           sentiment: sentiment ? {
             id: sentiment.id,
             entry_id: sentiment.entry_id,
@@ -274,15 +282,21 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
           } : undefined
         }
 
-        // Optimistically add new entry to top of list immediately
-        setEntries(prev => [newEntry, ...prev])
-        
-        // Update mood graph by recalculating with new entry
-        const updatedGraph = recalculateMoodGraph([newEntry, ...entries])
+        let updatedEntries: Entry[] = []
+        setEntries(prev => {
+          updatedEntries = mergeSavedEntry(prev, newEntry, editingEntryId)
+          return updatedEntries
+        })
+
+        const entriesForMetrics = updatedEntries.length > 0
+          ? updatedEntries
+          : mergeSavedEntry(entries, newEntry, editingEntryId)
+
+        // Update mood graph and insights from the latest entry list snapshot.
+        const updatedGraph = recalculateMoodGraph(entriesForMetrics)
         setMoodGraph(updatedGraph)
         
-        // Update insights
-        const updatedInsights = calculateInsightsFromEntries([newEntry, ...entries])
+        const updatedInsights = calculateInsightsFromEntries(entriesForMetrics)
         setInsights(updatedInsights)
         
         // Update last analysis for AI guidance using comprehensive analysis if available
@@ -308,11 +322,15 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
           })
         }
         
-        toast.success('Entry saved successfully! 🎉', {
-          description: 'Your thoughts have been recorded and analyzed',
+        toast.success(isEditing ? 'Entry updated successfully! 🎉' : 'Entry saved successfully! 🎉', {
+          description: isEditing
+            ? 'Your entry has been updated'
+            : 'Your thoughts have been recorded and analyzed',
         })
         
         setNewEntry('')
+        setEntryTags([])
+        setEditingEntryId(null)
         setAutoSaveStatus('saved')
         
         // Reset status after 2 seconds
@@ -481,6 +499,11 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
 
       if (data.ok) {
         toast.success('Entry deleted successfully')
+        if (editingEntryId === entryId) {
+          setEditingEntryId(null)
+          setNewEntry('')
+          setEntryTags([])
+        }
         await refreshDashboard()
       } else {
         toast.error(data.error || 'Failed to delete entry')
@@ -492,6 +515,8 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
 
   const handleEditEntry = (entry: Entry) => {
     setNewEntry(entry.content)
+    setEntryTags(entry.tags || [])
+    setEditingEntryId(entry.id)
     textareaRef.current?.focus()
     // Scroll to top
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -640,6 +665,24 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                 </CardHeader>
                 <CardContent>
                   <form onSubmit={handleSubmitEntry} className="space-y-4">
+                    {editingEntryId && (
+                      <div className="flex items-center justify-between rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-700">
+                        <span>Editing an existing entry</span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setEditingEntryId(null)
+                            setNewEntry('')
+                            setEntryTags([])
+                          }}
+                        >
+                          Cancel edit
+                        </Button>
+                      </div>
+                    )}
+
                     <div className="relative">
                       <Textarea
                         ref={textareaRef}
@@ -655,6 +698,17 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                         <span>{newEntry.length} characters</span>
                         <span className="hidden sm:inline opacity-60">⌘+Enter to submit</span>
                       </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <p className="text-sm text-slate-600 dark:text-slate-400">Tags (optional):</p>
+                      <TagInput
+                        tags={entryTags}
+                        onTagsChange={setEntryTags}
+                        suggestions={JOURNAL_TAG_SUGGESTIONS}
+                        placeholder="Add a topic tag..."
+                        maxTags={5}
+                      />
                     </div>
 
                     {/* Suggested Prompts */}
@@ -721,7 +775,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                         ) : (
                           <>
                             <Send className="h-5 w-5 mr-2" />
-                            Save & Analyze Entry
+                            {editingEntryId ? 'Update Entry' : 'Save & Analyze Entry'}
                           </>
                         )}
                       </Button>
@@ -793,7 +847,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                   </div>
                   {searchQuery && (
                     <p className="text-sm text-slate-500 mt-2">
-                      Found {filteredEntries.length} {filteredEntries.length === 1 ? 'entry' : 'entries'} matching "{searchQuery}"
+                      Found {filteredEntries.length} {filteredEntries.length === 1 ? 'entry' : 'entries'} matching &quot;{searchQuery}&quot;
                     </p>
                   )}
                 </CardHeader>
@@ -894,6 +948,16 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
                           }`}>
                             {entry.content}
                           </p>
+
+                          {entry.tags && entry.tags.length > 0 && (
+                            <div className="mt-3 flex flex-wrap gap-1">
+                              {entry.tags.map((tag, idx) => (
+                                <Badge key={`${tag}-${idx}`} variant="secondary" className="text-xs bg-purple-100 text-purple-700">
+                                  #{tag}
+                                </Badge>
+                              ))}
+                            </div>
+                          )}
 
                           {entry.sentiment?.emotions && entry.sentiment.emotions.length > 0 && (
                             <div className="mt-3 flex flex-wrap gap-1">
@@ -1187,7 +1251,7 @@ export default function DashboardClient({ user, initialData }: DashboardClientPr
             </CardHeader>
             <CardContent>
               <p className="text-sm text-slate-600 dark:text-slate-400 mb-4">
-                Join our anonymous community space where you can share experiences, find support, and connect with others who understand what you're going through.
+                Join our anonymous community space where you can share experiences, find support, and connect with others who understand what you&apos;re going through.
               </p>
               <motion.div
                 whileHover={{ scale: 1.02 }}
